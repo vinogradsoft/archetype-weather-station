@@ -1,0 +1,13 @@
+.git
+.idea
+.env*
+api/var
+api/vendor
+api/.phpunit.cache
+frontend/dist
+**/node_modules
+tests/test-results
+
+compose.override.yaml
+docs
+README.md

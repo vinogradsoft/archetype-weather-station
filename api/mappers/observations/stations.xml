@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="App\Observations\Entity\Station" interface="App\Observations\Entity\Station\StationRepository"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="../../vendor/vinogradsoft/archetype/resources/xsd/mapper-v1.xsd">
+  <embeddableMap id="Location" type="App\Observations\Entity\Station\Coordinates" constructor="auto">
+    <result property="latitude" column="latitude" cast="float"/>
+    <result property="longitude" column="longitude" cast="float"/>
+  </embeddableMap>
+
+  <resultMap id="StationMap" type="App\Observations\Entity\Station\Station" insert="insertStation" update="updateStation">
+    <id property="id" column="id" converter="App\Persistence\StationIdConverter"/>
+    <result property="name" column="name"/>
+    <embeddable property="coordinates" map="Location"/>
+    <result property="status" column="status" converter="App\Persistence\StatusConverter"/>
+    <result property="sequence" column="last_sequence" cast="int"/>
+    <result property="lastObservedAt" column="last_observed_at" converter="App\Persistence\InstantConverter"/>
+  </resultMap>
+  <propertyMap id="StationProps" type="App\Observations\Entity\Station\Station">
+    <property name="id" converter="App\Persistence\StationIdConverter"/>
+    <property name="status" converter="App\Persistence\StatusConverter"/>
+    <property name="lastObservedAt" converter="App\Persistence\InstantConverter"/>
+  </propertyMap>
+
+  <sql id="stationById">
+    SELECT id, name, latitude, longitude, status, last_sequence, last_observed_at
+    FROM stations WHERE id = #{id}
+  </sql>
+  <select id="find" resultMap="StationMap">
+    <include refid="stationById"/>
+  </select>
+  <select id="lock" resultMap="StationMap">
+    <include refid="stationById"/> FOR UPDATE
+  </select>
+  <select id="storedStatus" resultType="string">
+    SELECT status FROM stations WHERE id = #{id}
+  </select>
+
+  <writeMap id="NewStation" type="App\Observations\Entity\Station\Station">
+    <field property="id" column="id"/>
+    <field property="name" column="name"/>
+    <field property="status" column="status"/>
+    <embeddable property="coordinates" map="Location"/>
+  </writeMap>
+  <insert id="insertStation" writeMap="NewStation" writeParam="station">
+    INSERT INTO stations (id, name, latitude, longitude, status)
+    VALUES (#{station.id}, #{station.name}, #{latitude}, #{longitude}, #{station.status})
+  </insert>
+  <update id="updateStation">
+    UPDATE stations SET status = #{station.status}, last_sequence = #{station.sequence},
+        last_observed_at = #{station.lastObservedAt}
+    WHERE id = #{station.id}
+  </update>
+</mapper>

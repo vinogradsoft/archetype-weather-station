@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="App\Alerting\Entity\FrostWatch" interface="App\Alerting\Entity\FrostWatch\FrostWatchRepository"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="../../vendor/vinogradsoft/archetype/resources/xsd/mapper-v1.xsd">
+  <embeddableMap id="Policy" type="App\Alerting\Entity\FrostWatch\Thresholds" constructor="auto">
+    <result property="raiseAt" column="raise_at" cast="int"/>
+    <result property="clearAt" column="clear_at" cast="int"/>
+  </embeddableMap>
+  <resultMap id="WatchMap" type="App\Alerting\Entity\FrostWatch\FrostWatch" insert="insertWatch" update="updateWatch">
+    <id property="stationId" column="station_id" converter="App\Persistence\WatchIdConverter"/>
+    <embeddable property="thresholds" map="Policy"/>
+    <result property="lastSequence" column="last_sequence" cast="int"/>
+    <result property="activeAlertId" column="active_alert_id"/>
+    <result property="version" column="version" cast="int"/>
+  </resultMap>
+  <propertyMap id="WatchProps" type="App\Alerting\Entity\FrostWatch\FrostWatch">
+    <property name="stationId" converter="App\Persistence\WatchIdConverter"/>
+  </propertyMap>
+
+  <select id="find" resultMap="WatchMap">
+    SELECT station_id, raise_at, clear_at, last_sequence, active_alert_id, version
+    FROM frost_watches WHERE station_id = #{stationId}
+  </select>
+  <writeMap id="NewWatch" type="App\Alerting\Entity\FrostWatch\FrostWatch">
+    <field property="stationId" column="station_id"/>
+    <embeddable property="thresholds" map="Policy"/>
+  </writeMap>
+  <insert id="insertWatch" writeMap="NewWatch" writeParam="watch">
+    INSERT INTO frost_watches (station_id, raise_at, clear_at)
+    VALUES (#{watch.stationId}, #{raise_at}, #{clear_at})
+  </insert>
+  <update id="updateWatch" optimisticLock="true" versionProperty="version">
+    UPDATE frost_watches SET last_sequence = #{watch.lastSequence}, active_alert_id = #{watch.activeAlertId},
+        version = version + 1
+    WHERE station_id = #{watch.stationId} AND version = #{watch.version}
+  </update>
+</mapper>

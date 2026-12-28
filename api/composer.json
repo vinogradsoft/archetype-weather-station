@@ -1,0 +1,43 @@
+{
+    "name": "vinogradsoft/archetype-weather-station",
+    "description": "A Symfony application demonstrating Archetype with observations and frost alerts",
+    "type": "project",
+    "license": "BSD-3-Clause",
+    "repositories": [
+        { "type": "vcs", "url": "https://github.com/vinogradsoft/archetype" }
+    ],
+    "require": {
+        "php": "^8.4",
+        "ext-amqp": "*",
+        "ext-mbstring": "*",
+        "ext-pdo_pgsql": "*",
+        "symfony/amqp-messenger": "^7.4",
+        "symfony/console": "^7.4",
+        "symfony/framework-bundle": "^7.4",
+        "symfony/messenger": "^7.4",
+        "symfony/property-access": "^7.4",
+        "symfony/property-info": "^7.4",
+        "symfony/serializer": "^7.4",
+        "symfony/translation": "^7.4",
+        "symfony/yaml": "^7.4",
+        "vinogradsoft/archetype": "dev-develop"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^12.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": ["src/", "var/generated/App/"]
+        }
+    },
+    "autoload-dev": { "psr-4": { "Tests\\": "tests/" } },
+    "config": {
+        "sort-packages": true,
+        "platform": { "php": "8.4.0" }
+    },
+    "scripts": {
+        "check-mappings": "@php vendor/bin/archetype diagnostics --in mappers --strict --no-sql",
+        "generate": "@php vendor/bin/archetype codegen --in mappers --out var/generated --managed",
+        "test": "phpunit"
+    }
+}

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="App\Observations\Entity\Reading" interface="App\Observations\Entity\Reading\ReadingRepository"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="../../vendor/vinogradsoft/archetype/resources/xsd/mapper-v1.xsd">
+  <resultMap id="ReadingMap" type="App\Observations\Entity\Reading\Reading" insert="insertReading" constructor="auto">
+    <id property="id" column="id"/>
+    <result property="stationId" column="station_id" converter="App\Persistence\StationIdConverter"/>
+    <result property="sequence" column="sequence" cast="int"/>
+    <result property="observedAt" column="observed_at" converter="App\Persistence\InstantConverter"/>
+    <result property="temperature" column="temperature_tenths" converter="App\Persistence\TemperatureConverter"/>
+    <result property="humidity" column="humidity" cast="int"/>
+    <result property="pressure" column="pressure" cast="int"/>
+  </resultMap>
+  <propertyMap id="ReadingProps" type="App\Observations\Entity\Reading\Reading">
+    <property name="stationId" converter="App\Persistence\StationIdConverter"/>
+    <property name="observedAt" converter="App\Persistence\InstantConverter"/>
+    <property name="temperature" converter="App\Persistence\TemperatureConverter"/>
+  </propertyMap>
+
+  <select id="find" resultMap="ReadingMap">
+    SELECT id, station_id, sequence, observed_at, temperature_tenths, humidity, pressure
+    FROM readings WHERE id = #{id}
+  </select>
+  <insert id="insertReading">
+    INSERT INTO readings (id, station_id, sequence, observed_at, temperature_tenths, humidity, pressure)
+    VALUES (#{reading.id}, #{reading.stationId}, #{reading.sequence}, #{reading.observedAt},
+            #{reading.temperature}, #{reading.humidity}, #{reading.pressure})
+  </insert>
+</mapper>

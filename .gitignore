@@ -1,0 +1,13 @@
+/api/var/
+/api/vendor/
+/api/.phpunit.cache/
+/frontend/node_modules/
+/frontend/dist/
+/tests/node_modules/
+/tests/test-results/
+.env
+.env.local
+.idea/
+.DS_Store
+
+/compose.override.yaml

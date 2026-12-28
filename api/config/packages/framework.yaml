@@ -1,0 +1,15 @@
+framework:
+    secret: '%env(APP_SECRET)%'
+    http_method_override: false
+    handle_all_throwables: true
+    default_locale: en
+    enabled_locales: [en, ru]
+    set_locale_from_accept_language: true
+    set_content_language_from_locale: true
+    translator:
+        default_path: '%kernel.project_dir%/translations'
+        # Existing domain exceptions use Russian source messages.
+        fallbacks: [ru]
+    serializer: { enabled: true }
+    router: { utf8: true }
+    php_errors: { log: true }

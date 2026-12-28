@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="App\Alerting\Query" interface="App\Alerting\Query\Fetcher"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="../../vendor/vinogradsoft/archetype/resources/xsd/mapper-v1.xsd">
+  <resultMap id="WatchViewMap" type="App\Alerting\Query\WatchView" constructor="auto">
+    <result property="raiseAt" column="raise_at" cast="float"/>
+    <result property="clearAt" column="clear_at" cast="float"/>
+    <result property="lastSequence" column="last_sequence" cast="int"/>
+    <result property="activeAlertId" column="active_alert_id"/>
+  </resultMap>
+  <resultMap id="AlertViewMap" type="App\Alerting\Query\AlertView" constructor="auto">
+    <result property="id" column="id"/>
+    <result property="stationId" column="station_id"/>
+    <result property="raisedAt" column="raised_at" converter="App\Persistence\IsoTimeConverter"/>
+    <result property="raisedTemperature" column="raised_temperature" cast="float"/>
+    <result property="acknowledgedAt" column="acknowledged_at" converter="App\Persistence\IsoTimeConverter"/>
+    <result property="resolvedAt" column="resolved_at" converter="App\Persistence\IsoTimeConverter"/>
+    <result property="resolvedTemperature" column="resolved_temperature" cast="float"/>
+  </resultMap>
+
+  <select id="watch" resultMap="WatchViewMap">
+    SELECT raise_at / 10.0 AS raise_at, clear_at / 10.0 AS clear_at, last_sequence, active_alert_id
+    FROM frost_watches WHERE station_id = #{stationId}
+  </select>
+  <sql id="recent">
+    SELECT id, station_id, raised_at, raised_temperature / 10.0 AS raised_temperature,
+           acknowledged_at, resolved_at, resolved_temperature / 10.0 AS resolved_temperature
+    FROM alerts WHERE station_id = #{stationId} ORDER BY raised_at DESC, id DESC
+  </sql>
+  <select id="latestAlert" resultMap="AlertViewMap">
+    <include refid="recent"/> LIMIT 1
+  </select>
+  <select id="alerts" resultMap="AlertViewMap">
+    <include refid="recent"/> LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="total" resultType="int">
+    SELECT count(*) FROM alerts WHERE station_id = #{stationId}
+  </select>
+</mapper>

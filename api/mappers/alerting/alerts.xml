@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="App\Alerting\Entity\Alert" interface="App\Alerting\Entity\Alert\AlertRepository"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="../../vendor/vinogradsoft/archetype/resources/xsd/mapper-v1.xsd">
+  <resultMap id="AlertMap" type="App\Alerting\Entity\Alert\Alert" insert="insertAlert" update="updateAlert">
+    <id property="id" column="id"/>
+    <result property="stationId" column="station_id"/>
+    <result property="raisedAt" column="raised_at" converter="App\Persistence\InstantConverter"/>
+    <result property="raisedTemperature" column="raised_temperature" cast="int"/>
+    <result property="acknowledgedAt" column="acknowledged_at" converter="App\Persistence\InstantConverter"/>
+    <result property="resolvedAt" column="resolved_at" converter="App\Persistence\InstantConverter"/>
+    <result property="resolvedTemperature" column="resolved_temperature" cast="int"/>
+    <result property="version" column="version" cast="int"/>
+  </resultMap>
+  <propertyMap id="AlertProps" type="App\Alerting\Entity\Alert\Alert">
+    <property name="raisedAt" converter="App\Persistence\InstantConverter"/>
+    <property name="acknowledgedAt" converter="App\Persistence\InstantConverter"/>
+    <property name="resolvedAt" converter="App\Persistence\InstantConverter"/>
+  </propertyMap>
+
+  <select id="find" resultMap="AlertMap">
+    SELECT id, station_id, raised_at, raised_temperature, acknowledged_at, resolved_at, resolved_temperature, version
+    FROM alerts WHERE id = #{id}
+  </select>
+  <insert id="insertAlert">
+    INSERT INTO alerts (id, station_id, raised_at, raised_temperature)
+    VALUES (#{alert.id}, #{alert.stationId}, #{alert.raisedAt}, #{alert.raisedTemperature})
+  </insert>
+  <update id="updateAlert" optimisticLock="true" versionProperty="version">
+    UPDATE alerts SET acknowledged_at = #{alert.acknowledgedAt}, resolved_at = #{alert.resolvedAt},
+        resolved_temperature = #{alert.resolvedTemperature}, version = version + 1
+    WHERE id = #{alert.id} AND version = #{alert.version}
+  </update>
+</mapper>

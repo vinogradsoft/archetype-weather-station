@@ -1,0 +1,28 @@
+framework:
+    messenger:
+        serializer:
+            default_serializer: messenger.transport.symfony_serializer
+            symfony_serializer:
+                format: json
+        failure_transport: failed
+        transports:
+            observations:
+                dsn: '%env(MESSENGER_DSN)%'
+                options:
+                    exchange: { name: weather.observations, type: fanout }
+                    queues: { weather.alerting: ~ }
+                    confirm_timeout: 5
+                    connect_timeout: 3
+                retry_strategy:
+                    max_retries: 8
+                    delay: 500
+                    multiplier: 2
+                    max_delay: 15000
+            failed:
+                dsn: '%env(MESSENGER_DSN)%'
+                options:
+                    exchange: { name: weather.failed }
+                    queues: { weather.failed: ~ }
+                    confirm_timeout: 5
+        routing:
+            'App\Observations\Event\ReadingRecorded': observations

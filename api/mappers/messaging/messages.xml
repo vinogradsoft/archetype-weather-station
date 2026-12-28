@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="App\Messaging\Store" interface="App\Messaging\Store\Messages"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="../../vendor/vinogradsoft/archetype/resources/xsd/mapper-v1.xsd">
+  <resultMap id="MessageDTO" type="App\Messaging\Store\Message" constructor="auto">
+    <result property="id" column="event_id"/>
+    <result property="stationId" column="station_id"/>
+    <result property="payload" column="payload" converter="App\Persistence\ReadingRecordedConverter"/>
+  </resultMap>
+  <propertyMap id="MessageProps" type="App\Messaging\Store\Message">
+    <property name="payload" converter="App\Persistence\ReadingRecordedConverter"/>
+  </propertyMap>
+
+  <insert id="append">
+    INSERT INTO outbox (event_id, station_id, payload)
+    VALUES (#{message.id}, #{message.stationId}, CAST(#{message.payload} AS jsonb))
+  </insert>
+  <select id="nextPending" resultMap="MessageDTO">
+    SELECT event_id, station_id, payload FROM outbox
+    WHERE published_at IS NULL ORDER BY position LIMIT 1 FOR UPDATE
+  </select>
+  <update id="published">
+    UPDATE outbox SET published_at = clock_timestamp(), publications = publications + 1 WHERE event_id = #{id}
+  </update>
+
+  <select id="claim" resultType="int">
+    WITH claimed AS (
+      INSERT INTO inbox (event_id) VALUES (#{id}) ON CONFLICT (event_id) DO NOTHING RETURNING event_id
+    )
+    SELECT count(*) FROM claimed
+  </select>
+  <update id="processed">
+    UPDATE inbox SET result = #{result}, processed_at = clock_timestamp() WHERE event_id = #{id}
+  </update>
+  <update id="duplicate">
+    UPDATE inbox SET duplicates = duplicates + 1 WHERE event_id = #{id}
+  </update>
+  <update id="replay">
+    UPDATE outbox SET published_at = NULL
+    WHERE event_id = #{id} AND published_at IS NOT NULL
+      AND EXISTS (SELECT 1 FROM inbox WHERE event_id = #{id})
+  </update>
+</mapper>

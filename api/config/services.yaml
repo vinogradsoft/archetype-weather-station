@@ -1,0 +1,98 @@
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    App\Flusher: ~
+    App\Persistence\SqlTrace: ~
+    App\Persistence\Database: ~
+    App\Messaging\Outbox: ~
+    App\Messaging\Publisher: ~
+    App\Messaging\Console\PublishCommand: ~
+    App\Observations\Command\RegisterStation\Handler: ~
+    App\Observations\Command\RecordReading\Handler: ~
+    App\Observations\Command\ChangeStationStatus\Handler: ~
+    App\Alerting\Command\EvaluateReading\Handler: ~
+    App\Alerting\Command\AcknowledgeAlert\Handler: ~
+    App\Alerting\Listener\EvaluateOnReadingRecorded: ~
+
+    Archetype\Database\PgSqlPdoAccess:
+        arguments:
+            $params:
+                host: '%env(DB_HOST)%'
+                dbname: '%env(DB_NAME)%'
+                username: '%env(DB_USER)%'
+                password: '%env(DB_PASSWORD)%'
+    PDO:
+        class: PDO
+        factory: ['@App\Persistence\Database', 'connection']
+    Archetype\Database\ClientRegistry:
+        factory: ['@App\Persistence\Database', 'clients']
+    Archetype\Mapper\SessionContext: ~
+    Archetype\Mapper\UnitOfWork:
+        factory: ['@App\Persistence\Database', 'unitOfWork']
+
+    # Generated classes. All mappers participating in a command share one session.
+    App\Observations\Entity\Station\StationMapper:
+        factory: [App\Observations\Entity\Station\StationRegistry, 'create']
+        arguments: ['@Archetype\Database\ClientRegistry', '@Archetype\Mapper\SessionContext']
+    App\Observations\Entity\Station\StationRepository:
+        class: App\Observations\Entity\Station\StationRepositoryImpl
+
+    App\Observations\Entity\Reading\ReadingMapper:
+        factory: [App\Observations\Entity\Reading\ReadingRegistry, 'create']
+        arguments: ['@Archetype\Database\ClientRegistry', '@Archetype\Mapper\SessionContext']
+    App\Observations\Entity\Reading\ReadingRepository:
+        class: App\Observations\Entity\Reading\ReadingRepositoryImpl
+
+    App\Alerting\Entity\FrostWatch\FrostWatchMapper:
+        factory: [App\Alerting\Entity\FrostWatch\FrostWatchRegistry, 'create']
+        arguments: ['@Archetype\Database\ClientRegistry', '@Archetype\Mapper\SessionContext']
+    App\Alerting\Entity\FrostWatch\FrostWatchRepository:
+        class: App\Alerting\Entity\FrostWatch\FrostWatchRepositoryImpl
+
+    App\Alerting\Entity\Alert\AlertMapper:
+        factory: [App\Alerting\Entity\Alert\AlertRegistry, 'create']
+        arguments: ['@Archetype\Database\ClientRegistry', '@Archetype\Mapper\SessionContext']
+    App\Alerting\Entity\Alert\AlertRepository:
+        class: App\Alerting\Entity\Alert\AlertRepositoryImpl
+
+    App\Messaging\Store\StoreMapper:
+        factory: [App\Messaging\Store\StoreRegistry, 'create']
+        arguments: ['@Archetype\Database\ClientRegistry', '@Archetype\Mapper\SessionContext']
+    App\Messaging\Store\Messages:
+        class: App\Messaging\Store\StoreRepository
+
+    App\Demo\Store\StoreMapper:
+        factory: [App\Demo\Store\StoreRegistry, 'create']
+        arguments: ['@Archetype\Database\ClientRegistry', '@Archetype\Mapper\SessionContext']
+    App\Demo\Store\Controls:
+        class: App\Demo\Store\StoreRepository
+
+    App\Demo\InspectStation: ~
+    App\Demo\Simulator: ~
+    App\Demo\Console\SimulateCommand: ~
+    App\Demo\PausableTransport:
+        decorates: messenger.transport.observations
+        arguments:
+            $inner: '@App\Demo\PausableTransport.inner'
+
+    App\Demo\Fixtures: ~
+    App\Demo\Console\SetupCommand: ~
+
+    App\Observations\Query\QueryMapper:
+        factory: [App\Observations\Query\QueryRegistry, 'create']
+        arguments: ['@Archetype\Database\ClientRegistry', '@Archetype\Mapper\SessionContext']
+    App\Observations\Query\Fetcher:
+        class: App\Observations\Query\QueryRepository
+
+    App\Alerting\Query\QueryMapper:
+        factory: [App\Alerting\Query\QueryRegistry, 'create']
+        arguments: ['@Archetype\Database\ClientRegistry', '@Archetype\Mapper\SessionContext']
+    App\Alerting\Query\Fetcher:
+        class: App\Alerting\Query\QueryRepository
+
+    App\Http\Api: ~
+    App\Http\QueryController: ~
+    App\Http\CommandController: ~
+    App\Http\DemoController: ~

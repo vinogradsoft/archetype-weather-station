@@ -1,0 +1,14 @@
+services:
+    test.flusher: { alias: App\Flusher, public: true }
+    test.stations: { alias: App\Observations\Entity\Station\StationRepository, public: true }
+    test.register: { alias: App\Observations\Command\RegisterStation\Handler, public: true }
+    test.record: { alias: App\Observations\Command\RecordReading\Handler, public: true }
+    test.listener: { alias: App\Alerting\Listener\EvaluateOnReadingRecorded, public: true }
+    test.ack: { alias: App\Alerting\Command\AcknowledgeAlert\Handler, public: true }
+    test.db: { alias: PDO, public: true }
+    test.messages: { alias: App\Messaging\Store\Messages, public: true }
+    test.alerts: { alias: App\Alerting\Entity\Alert\AlertRepository, public: true }
+    test.readings: { alias: App\Observations\Entity\Reading\ReadingRepository, public: true }
+    test.controls: { alias: App\Demo\Store\Controls, public: true }
+    test.simulator: { alias: App\Demo\Simulator, public: true }
+    test.inspect: { alias: App\Demo\InspectStation, public: true }

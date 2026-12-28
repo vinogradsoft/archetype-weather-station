@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="App\Demo\Store" interface="App\Demo\Store\Controls"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="../../vendor/vinogradsoft/archetype/resources/xsd/mapper-v1.xsd">
+  <resultMap id="SensorDTO" type="App\Demo\Store\Sensor" constructor="auto">
+    <result property="stationId" column="station_id"/>
+    <result property="scenario" column="scenario"/>
+    <result property="step" column="step" cast="int"/>
+    <result property="temperature" column="temperature" cast="int"/>
+    <result property="raiseAt" column="raise_at" cast="int"/>
+    <result property="clearAt" column="clear_at" cast="int"/>
+  </resultMap>
+  <resultMap id="TraceDTO" type="App\Demo\Store\Trace" constructor="auto">
+    <result property="id" column="event_id"/>
+    <result property="payload" column="payload" converter="App\Persistence\ReadingRecordedConverter"/>
+    <result property="sequence" column="sequence" cast="int"/>
+    <result property="temperature" column="temperature" cast="float"/>
+    <result property="recordedAt" column="recorded_at" converter="App\Persistence\IsoTimeConverter"/>
+    <result property="publishedAt" column="published_at" converter="App\Persistence\IsoTimeConverter"/>
+    <result property="publications" column="publications" cast="int"/>
+    <result property="processedAt" column="processed_at" converter="App\Persistence\IsoTimeConverter"/>
+    <result property="result" column="result"/>
+    <result property="duplicates" column="duplicates" cast="int"/>
+  </resultMap>
+  <select id="paused" resultType="int">
+    SELECT CAST(paused AS int) FROM worker_control WHERE id = 1
+  </select>
+  <update id="pause">
+    UPDATE worker_control SET paused = #{paused} WHERE id = 1
+  </update>
+  <insert id="register">
+    INSERT INTO simulator (station_id) VALUES (#{stationId})
+  </insert>
+  <select id="scenario" resultType="string">
+    SELECT scenario FROM simulator WHERE station_id = #{stationId}
+  </select>
+  <update id="switchScenario">
+    UPDATE simulator SET scenario = #{scenario}, step = 0, next_at = now() WHERE station_id = #{stationId}
+  </update>
+  <select id="due" resultMap="SensorDTO">
+    SELECT s.station_id, s.scenario, s.step, COALESCE(r.temperature_tenths, w.clear_at) AS temperature,
+           w.raise_at, w.clear_at
+    FROM simulator s
+    JOIN stations t ON t.id = s.station_id
+    JOIN frost_watches w ON w.station_id = s.station_id
+    LEFT JOIN readings r ON r.station_id = t.id AND r.sequence = t.last_sequence
+    WHERE s.scenario != 'manual' AND t.status = 'active' AND s.next_at &lt;= now()
+    ORDER BY s.next_at, s.station_id LIMIT 1 FOR UPDATE OF s, t SKIP LOCKED
+  </select>
+  <update id="advance">
+    UPDATE simulator SET scenario = #{scenario}, step = #{step}, next_at = now() + interval '5 seconds'
+    WHERE station_id = #{stationId}
+  </update>
+  <select id="deliveries" resultMap="TraceDTO">
+    SELECT o.event_id, o.payload, r.sequence, r.temperature_tenths / 10.0 AS temperature, o.recorded_at, o.published_at,
+           o.publications, i.processed_at, i.result, i.duplicates
+    FROM outbox o
+    JOIN readings r ON r.id = o.event_id
+    LEFT JOIN inbox i ON i.event_id = o.event_id
+    WHERE o.station_id = #{stationId} ORDER BY o.position DESC LIMIT 8
+  </select>
+</mapper>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="App\Observations\Query" interface="App\Observations\Query\Fetcher"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="../../vendor/vinogradsoft/archetype/resources/xsd/mapper-v1.xsd">
+  <resultMap id="StationViewMap" type="App\Observations\Query\StationView" constructor="auto">
+    <result property="id" column="id"/>
+    <result property="name" column="name"/>
+    <result property="latitude" column="latitude" cast="float"/>
+    <result property="longitude" column="longitude" cast="float"/>
+    <result property="status" column="status"/>
+    <result property="sequence" column="last_sequence" cast="int"/>
+    <result property="observedAt" column="last_observed_at" converter="App\Persistence\IsoTimeConverter"/>
+    <result property="temperature" column="temperature" cast="float"/>
+    <result property="humidity" column="humidity" cast="int"/>
+    <result property="pressure" column="pressure" cast="int"/>
+  </resultMap>
+  <resultMap id="MeasurementMap" type="App\Observations\Query\Measurement" constructor="auto">
+    <result property="id" column="id"/>
+    <result property="sequence" column="sequence" cast="int"/>
+    <result property="observedAt" column="observed_at" converter="App\Persistence\IsoTimeConverter"/>
+    <result property="temperature" column="temperature" cast="float"/>
+    <result property="humidity" column="humidity" cast="int"/>
+    <result property="pressure" column="pressure" cast="int"/>
+  </resultMap>
+  <resultMap id="StatisticsMap" type="App\Observations\Query\Statistics" constructor="auto">
+    <result property="count" column="total" cast="int"/>
+    <result property="minimum" column="minimum" cast="float"/>
+    <result property="maximum" column="maximum" cast="float"/>
+    <result property="average" column="average" cast="float"/>
+  </resultMap>
+
+  <select id="stations" resultMap="StationViewMap">
+    SELECT s.id, s.name, s.latitude, s.longitude, s.status, s.last_sequence, s.last_observed_at,
+           r.temperature_tenths / 10.0 AS temperature, r.humidity, r.pressure
+    FROM stations s
+    LEFT JOIN readings r ON r.station_id = s.id AND r.sequence = s.last_sequence
+    ORDER BY s.id
+  </select>
+
+  <sql id="points">
+    SELECT id, sequence, observed_at, temperature_tenths / 10.0 AS temperature, humidity, pressure
+    FROM readings
+  </sql>
+  <select id="series" resultMap="MeasurementMap">
+    <include refid="points"/>
+    WHERE station_id = #{stationId}
+      AND observed_at >= (SELECT last_observed_at FROM stations WHERE id = #{stationId}) - interval '24 hours'
+    ORDER BY sequence
+  </select>
+
+  <sql id="period">
+    WHERE station_id = #{stationId}
+    <if test="since != null">AND observed_at >= #{since}</if>
+    <if test="until != null">AND observed_at &lt; #{until}</if>
+  </sql>
+  <select id="history" resultMap="MeasurementMap">
+    <include refid="points"/>
+    <include refid="period"/>
+    ORDER BY observed_at DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="statistics" resultMap="StatisticsMap">
+    SELECT COUNT(*) AS total, MIN(temperature_tenths) / 10.0 AS minimum,
+           MAX(temperature_tenths) / 10.0 AS maximum, ROUND(AVG(temperature_tenths) / 10.0, 1) AS average
+    FROM readings
+    <include refid="period"/>
+  </select>
+</mapper>
