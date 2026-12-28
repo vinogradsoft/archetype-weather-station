@@ -1,14 +1,16 @@
-# Метеопост · Archetype Weather Station
+# Archetype Weather Station
 
-[English guide](docs/en.md) · [Устройство приложения](docs/architecture.md) · [BSD-3-Clause](LICENSE)
+[Русский](README_RU.md) · [Architecture guide in Russian](docs/architecture.md) · [BSD-3-Clause](LICENSE)
 
-В яблоневом саду **−1 °C**. Показание уже на графике, а предупреждение ещё не появилось. Что сохранилось в базе и что произойдёт, если очередь доставит событие дважды?
+The apple orchard reports **−1 °C**. The new reading is already on the chart, but the frost alert hasn't appeared yet. What has PostgreSQL saved? What happens if RabbitMQ delivers the event twice?
 
-«Метеопост» — учебное приложение на [Archetype](https://github.com/vinogradsoft/archetype), PHP 8.4, Symfony 7.4, PostgreSQL, RabbitMQ и Vue 3. В браузере можно пройти путь одного замера от метода агрегата до SQL и увидеть, как второй контекст реагирует на событие.
+Explore [Archetype](https://github.com/vinogradsoft/archetype), a SQL-first Data Mapper for PHP, in a working Symfony application. Follow one reading through two bounded contexts. **Observations** records the measurement and **Alerting** evaluates it asynchronously. The Vue dashboard lets you inspect the SQL, pause the worker and replay an event.
 
-## Запуск
+The project uses PHP 8.4, Symfony 7.4, PostgreSQL, RabbitMQ and Vue 3. [composer.lock](api/composer.lock) pins the Archetype version.
 
-Понадобятся Git и Docker с [Compose 2.23.1 или новее](https://docs.docker.com/reference/compose-file/configs/). Для работы с кодом в IDE удобнее запускать проект через Make. PHP, Composer и Node.js работают в Docker. Для первой сборки нужен доступ к сети. Версию Archetype фиксирует [composer.lock](api/composer.lock).
+## Run locally
+
+The commands below use Git, Make and Docker with [Compose 2.23.1 or later](https://docs.docker.com/reference/compose-file/configs/). The first build needs internet access. PHP, Composer and Node.js run in Docker. No `.env` file is required.
 
 ```sh
 git clone https://github.com/vinogradsoft/archetype-weather-station.git
@@ -16,67 +18,82 @@ cd archetype-weather-station
 make up
 ```
 
-После `make up` в проекте появятся зависимости Composer в `api/vendor/` и PHP-классы Archetype в `api/var/generated/`. Обе папки исключены из Git. Без Make можно запустить приложение командой `docker compose up -d --build --wait`. В этом случае файлы останутся внутри образа.
+Open [Weather Station](http://127.0.0.1:8088). On the first run, the setup service applies migrations and creates 97 sample readings per station covering 24 hours. Give the worker a few seconds to process the events. **Apple Orchard** should show **All clear**.
 
-Откройте [Метеопост](http://127.0.0.1:8088). При первом посещении интерфейс на английском. Выберите **RU** в шапке, чтобы пройти примеры ниже на русском. Переключатель **EN / RU** работает без перезагрузки и запоминает выбор в браузере. Все станции показывают московское время.
+`make up` also writes Composer dependencies to `api/vendor/` and generated PHP to `api/var/generated/` so you can inspect them in your IDE. Git ignores both directories. If you don't have Make, run `docker compose up -d --build --wait` to keep these files inside the image.
 
-Для просмотра таблиц можно отдельно запустить [pgAdmin](#pgadmin). При первом запуске `setup` применяет миграции и записывает по 97 замеров за сутки для трёх станций. Воркер обрабатывает эти события через RabbitMQ. Дождитесь, пока у яблоневого сада появится «Всё спокойно».
+The dashboard opens in English. Choose **RU** in the header to switch to Russian or **EN** to switch back. The browser remembers your choice. All stations use Moscow time (MSK). You can also start [pgAdmin](#pgadmin) to inspect the database.
 
-![Обзор яблоневого сада с графиком температуры, порогами предупреждений и симулятором](docs/overview.png)
+![Apple Orchard dashboard with a temperature chart, frost thresholds and sensor controls](docs/overview-en.png)
 
-## Три опыта
+## Three experiments
 
-### 1. Что сохраняет ORM
+### 1. See when the ORM writes a change
 
-Выберите **Режим разработчика → Unit of Work → Провести опыт**. Приложение дважды загружает станцию, меняет её статус и сравнивает состояние объекта с отдельным SQL-запросом к PostgreSQL.
+Choose **Developer Mode → Unit of Work → Run experiment**. The [experiment](api/src/Demo/InspectStation.php) loads the same station twice and checks object identity. It temporarily suspends an active station. At each step, a separate SQL query reads the status on the same connection.
 
-| Шаг для активной станции | Объект PHP | Строка на том же соединении |
+![The Unit of Work experiment compares the object and the database row](docs/unit-of-work-en.png)
+
+| Step | PHP object | PostgreSQL |
 | --- | --- | --- |
-| Вызвали `suspend()` | `suspended` | `active` |
-| Выполнили `flush()` | `suspended` | `suspended` |
-| Откатили транзакцию | `suspended` | `active` |
-| Очистили Identity Map и загрузили станцию заново | `active` | `active` |
+| `suspend()` | suspended | active |
+| `flush()` inside the transaction | suspended | suspended |
+| Roll back | suspended | active |
+| Clear the Identity Map and reload | active | active |
 
-Разверните выполненные запросы. Найдите `UPDATE stations` и сравните его с [описанием маппинга](api/mappers/observations/stations.xml). [Код опыта](api/src/Demo/InspectStation.php) оставляет данные станции в исходном состоянии.
+Rollback restores the row. The original PHP instance still carries the local edit, so the final step clears managed state and reads a fresh instance. Expand **SQL statements executed** and compare the `UPDATE` with [stations.xml](api/mappers/observations/stations.xml). To inspect the generated repository and its SQL, run these commands from the project root.
 
-### 2. Как замер становится предупреждением
+```sh
+cat api/var/generated/App/Observations/Entity/Station/StationRepositoryImpl.php
+cat api/var/generated/App/Observations/Entity/Station/StationDataAccess.php
+```
 
-1. На станции **Яблоневый сад** откройте **Режим разработчика → Путь события** и нажмите **Приостановить воркер**. Пауза действует на все станции.
-2. Передайте **−1 °C** в симуляторе. График уже изменился. Дождитесь отметки «Брокер подтвердил приём». В `Alerting` ещё нет записи Inbox для этого события. Раскройте **Событие в Outbox · JSON**. При −1 °C поле `temperatureTenths` равно `-10`.
-3. Нажмите **Возобновить воркер**. Появится предупреждение. Нажмите **Повторить доставку** и дождитесь «Повтор пропущен». Сравните `eventId` до и после повтора. Идентификатор сохранится, счётчик повторов вырастет, предупреждение останется одно.
-4. Подтвердите получение, передайте **−2 °C**, затем **+1 °C**. Предупреждение всё ещё открыто. Передайте **+3 °C** и проверьте журнал.
+### 2. Follow a reading through RabbitMQ
 
-Разные пороги открытия и снятия защищают от частых переключений около нуля. Подтверждение означает, что оператор увидел предупреждение. Закрывает его следующий достаточно тёплый замер.
+1. Select **Apple Orchard** (MSK-01). Wait for **All clear**. Under **Developer Mode → Event flow**, click **Pause worker** to pause the consumer for all three stations.
+2. Click **−1 °C**. The chart updates. **Broker confirmed receipt** means RabbitMQ has confirmed publication. The consumer has yet to evaluate this reading. Expand **Outbox event · JSON**. The stored event contains `temperatureTenths: -10` for −1 °C.
+3. Click **Resume worker**. A frost alert opens. Choose **Replay event** to resend the same event. Wait for **Duplicate skipped**. The `eventId` stays the same and the duplicate counter increases. Only one alert is active.
+4. Click **Acknowledge**. Send **−2 °C**, then **+1 °C**. The alert stays open. Send **+3 °C** and check the alert history under **Alerts**. Acknowledging an alert records that someone saw it. The temperature has to reach the clear threshold to close it.
 
-| Станция | Открытие | Снятие |
+![The Outbox event and its delivery through RabbitMQ to Alerting](docs/outbox-en.png)
+
+[ReadingRecordedConverter](api/src/Persistence/ReadingRecordedConverter.php) turns the typed event into JSON and back. Run the following command to see how Archetype binds `message.payload` to the SQL statement.
+
+```sh
+docker compose exec -T web php vendor/bin/archetype explain --in mappers/messaging/messages.xml --statement append --dialect pg
+```
+
+Each station uses separate thresholds for raising and clearing an alert. This keeps the alert from opening and closing repeatedly as the temperature fluctuates near the lower threshold.
+
+| Station | Raise an alert | Clear the alert |
 | --- | ---: | ---: |
-| MSK-01 · Яблоневый сад | ≤ 0 °C | ≥ +2 °C |
-| MSK-02 · Виноградник | ≤ +1 °C | ≥ +3 °C |
-| MSK-03 · Теплица | ≤ +5 °C | ≥ +7 °C |
+| MSK-01 · Apple Orchard | ≤ 0 °C | ≥ +2 °C |
+| MSK-02 · Vineyard | ≤ +1 °C | ≥ +3 °C |
+| MSK-03 · Greenhouse | ≤ +5 °C | ≥ +7 °C |
 
-Можно также запустить «Ночной заморозок» или «Потепление». Симулятор передаст пять замеров с интервалом в пять секунд и остановится. Режим «Погода в реальном времени» генерирует случайные изменения до ручной остановки. Все показания и пороги учебные.
+To automate the experiment, start **Overnight frost** or **Warming**. Each sends five readings at five-second intervals and then stops. **Real-time simulation** introduces random changes until you stop it.
 
-### 3. Как CQRS меняет запросы
+### 3. Compare the read and write sides of CQRS
 
-Оставьте режим разработчика включённым. Отправьте замер и откройте **SQL**. Сравните запросы команды `RecordReading` с чтением обзора. Перейдите в **Историю**, выберите период и посмотрите, как условие появляется в запросах списка и статистики. Вкладка показывает SQL текущего HTTP-запроса и последней команды без значений параметров.
+With **Developer Mode** on, send a reading and open **SQL**. Compare the statements for the last `RecordReading` command with the queries that populate **Overview**. Switch to **History** and filter by date. Look for the date conditions in both the readings query and the statistics query. The trace hides parameter values.
 
-## Как изменить SQL и посмотреть сгенерированный PHP
+## Regenerate PHP after an XML change
 
-1. В [dashboard.xml](api/mappers/observations/dashboard.xml) найдите запрос `series`. Для первого опыта замените `ORDER BY sequence` на `ORDER BY sequence ASC`. Порядок точек останется прежним.
-2. Выполните `make generate`. В `api/var/generated/App/Observations/Query/QueryDataAccess.php` откройте метод `series()` и найдите добавленный `ASC`. Команда работает и сразу после клонирования, без запуска базы, очереди и веб-сервера.
-3. Выполните `make up`, чтобы пересобрать приложение с новым SQL. На вкладке **Режим разработчика → SQL** проверьте запрос графика. Для запуска с проверками используйте `make test`.
+1. In the `series` query in [dashboard.xml](api/mappers/observations/dashboard.xml), change `ORDER BY sequence` to `ORDER BY sequence ASC`. The order stays the same.
+2. Run `make generate` and find `ASC` in `series()` in `api/var/generated/App/Observations/Query/QueryDataAccess.php`. This also works on a fresh clone without starting PostgreSQL, RabbitMQ or the web server.
+3. Run `make up` to rebuild the running app and inspect the chart query under **Developer Mode → SQL**. Use `make test` to rebuild and check the result.
 
-Правьте исходный XML. В режиме `--managed` Archetype сверяет сгенерированные файлы с манифестом и остановится, если вы изменили их вручную. [Подробнее о генерации](docs/architecture.md#посмотреть-сгенерированный-php).
+Change the XML source and regenerate PHP. In `--managed` mode, Archetype checks the manifest and stops if you have edited the generated files by hand.
 
-Перед оптимизацией SQL нужны и [тесты сущностей](api/tests/Domain/StationTest.php), и [интеграционные тесты с PostgreSQL](api/tests/Integration/WeatherTest.php). Первые проверяют правила предметной области, вторые — какие данные вернул изменённый запрос, в каком порядке и на границах периода.
+Before optimizing SQL, cover domain rules with [entity tests](api/tests/Domain/StationTest.php). Use [PostgreSQL integration tests](api/tests/Integration/WeatherTest.php) to verify the rows, their order and the date boundaries after the change.
 
 ## pgAdmin
 
-После запуска приложения выполните `make pgadmin` или `docker compose up -d --wait pgadmin`. Чтобы сразу поднять весь стенд с панелью, используйте `docker compose --profile tools up -d --build --wait`.
+Run `make pgadmin` or `docker compose up -d --wait pgadmin` after starting the app. To start everything together, run `docker compose --profile tools up -d --build --wait`.
 
-Откройте [pgAdmin](http://127.0.0.1:8089) и войдите с адресом `admin@example.com` и паролем `weather_demo`. Подключение к PostgreSQL уже настроено. В дереве **Servers → Weather Station → Databases → weather → Schemas → public → Tables** видны таблицы обоих контекстов.
+Sign in to [pgAdmin](http://127.0.0.1:8089) with `admin@example.com` and `weather_demo`. The database tables are under **Servers → Weather Station → Databases → weather → Schemas → public → Tables**. Select **weather** and open **Query Tool**.
 
-Выберите базу **weather**, откройте **Query Tool** и выполните запрос во время второго опыта. Пока воркер на паузе, у нового замера после публикации уже заполнено `published_at`, а в `processed_at` ещё стоит `NULL`. Возобновите обработку и выполните запрос снова. После повторной доставки вырастет `duplicates`.
+During the second experiment, pause the worker, send a reading and wait for the broker to confirm receipt. Run this query before and after resuming the worker.
 
 ```sql
 SELECT r.sequence, r.temperature_tenths * 0.1 AS celsius,
@@ -89,29 +106,32 @@ ORDER BY r.sequence DESC
 LIMIT 10;
 ```
 
-Порт панели можно изменить через `WEATHER_PGADMIN_PORT`, пароль для первого входа — через `WEATHER_PGADMIN_PASSWORD` до первого запуска. pgAdmin хранит настройки в отдельном томе. Команда `docker compose stop pgadmin` останавливает только панель.
+While the worker is paused, the latest reading has a publication time and `processed_at` is `NULL`. After processing, the Inbox row shows the time and the result. Replay the event and run the query again to see `duplicates` increase.
 
-## Где читать код
+Set `WEATHER_PGADMIN_PORT` to change the port. Set `WEATHER_PGADMIN_PASSWORD` before the first launch to choose a different login password. A separate volume keeps pgAdmin settings. Use `docker compose stop pgadmin` to stop only the panel.
 
-| Вопрос | Точка входа |
-| --- | --- |
-| Где станция проверяет замер и создаёт событие? | [Station](api/src/Observations/Entity/Station/Station.php) → [RecordReading](api/src/Observations/Command/RecordReading/Handler.php) |
-| Как сохраняются объекты и значения? | [Маппинг Station](api/mappers/observations/stations.xml) · [Маппинг Reading](api/mappers/observations/readings.xml) · [Flusher](api/src/Flusher.php) |
-| Как событие проходит через RabbitMQ? | [Outbox и Inbox](api/mappers/messaging/messages.xml) → [Publisher](api/src/Messaging/Publisher.php) → [Listener](api/src/Alerting/Listener/EvaluateOnReadingRecorded.php) |
-| Кто принимает решение о заморозке? | [FrostWatch](api/src/Alerting/Entity/FrostWatch/FrostWatch.php) · [Alert](api/src/Alerting/Entity/Alert/Alert.php) |
-| Как экран получает данные? | [QueryController](api/src/Http/QueryController.php) · [SQL проекций](api/mappers/observations/dashboard.xml) · [Vue](frontend/src/App.vue) |
+## Switch languages
 
-[Разбор архитектуры](docs/architecture.md) показывает границы транзакций, сгенерированный PHP, HTTP-запросы и поведение при сбоях. Для знакомства с одним маппером подойдёт и [небольшой пример на SQLite](https://github.com/vinogradsoft/archetype-examples).
+[Symfony UX Translator](frontend/src/i18n.ts) reads the [English](api/translations/ui.en.json) and [Russian](api/translations/ui.ru.json) catalogues bundled by Vite. Switching languages keeps your current view, filters and inputs. The client sends `Accept-Language` with each API request. [Symfony Translation](api/src/Http/Api.php) translates error messages at the HTTP boundary. The database keeps the original station names.
 
-## Управление и проверка
+## Read the code
+
+- **Observations.** The [command handler](api/src/Observations/Command/RecordReading/Handler.php) locks a [Station](api/src/Observations/Entity/Station/Station.php). The aggregate validates the sample, increments its sequence and raises `ReadingRecorded`. The [station](api/mappers/observations/stations.xml) and [reading](api/mappers/observations/readings.xml) mappings contain the SQL. [Flusher](api/src/Flusher.php) commits the station change, the new reading and the outbox entry together.
+- **Messaging.** A [publisher](api/src/Messaging/Publisher.php) sends committed events through [Symfony Messenger](api/config/packages/messenger.yaml). If it stops between broker confirmation and saving the publication marker, delivery may repeat. The [listener](api/src/Alerting/Listener/EvaluateOnReadingRecorded.php) claims the event ID in the [inbox](api/mappers/messaging/messages.xml) in the same transaction as the business changes.
+- **Alerting.** [FrostWatch](api/src/Alerting/Entity/FrostWatch/FrostWatch.php) has its own thresholds, tracks sequence gaps and raises local events. [Alert](api/src/Alerting/Entity/Alert/Alert.php) handles acknowledgement and resolution. A [version check](api/mappers/alerting/alerts.xml) protects concurrent updates.
+- **CQRS.** [QueryController](api/src/Http/QueryController.php) reads DTOs from the same database using [dedicated queries](api/mappers/observations/dashboard.xml). The [Vue dashboard](frontend/src/App.vue) compares the two contexts’ sequence numbers to show how many readings await evaluation.
+
+The [architecture guide in Russian](docs/architecture.md) covers transaction boundaries, generated PHP, HTTP examples and failure scenarios. For a smaller example with one mapper and SQLite, see [archetype-examples](https://github.com/vinogradsoft/archetype-examples).
+
+## Run tests and manage the services
+
+`make test` builds the app, validates configuration and runs the PHP tests against temporary PostgreSQL schemas. The image build runs frontend tests and type checking. `make smoke` exercises the full HTTP and RabbitMQ flow in an isolated Compose project and removes it afterwards.
 
 ```sh
 docker compose logs -f publisher worker
 docker compose --profile tools down
 ```
 
-`make down` выполняет ту же команду остановки всех сервисов, включая pgAdmin. Данные в томах сохраняются. Для повторного запуска используйте ту же команду `up`. Если порт занят, укажите другой через `WEATHER_PORT=8090 docker compose up -d --build --wait`.
+`make down` also stops all services, including pgAdmin. Docker volumes retain your readings. Use the same start command to run the app again. If port 8088 is busy, set another port with `WEATHER_PORT=8090 make up`.
 
-При наличии Make запустите `make test` для сборки, проверки конфигурации Symfony, маппингов и запуска PHPUnit. Сборка также выполняет тесты фронтенда и проверку TypeScript. `make smoke` проверяет весь путь через HTTP, PostgreSQL и RabbitMQ в отдельном проекте Compose и удаляет его после проверки.
-
-Метеопост позволяет управлять воркером без авторизации. В Compose заданы общие учебные пароли. Оба веб-интерфейса доступны только на `127.0.0.1`, порты PostgreSQL и RabbitMQ остаются внутри Compose. Оставляйте доступ локальным.
+Keep both web interfaces on localhost. Compose uses shared demo credentials and the dashboard lets anyone control the worker without signing in. PostgreSQL and RabbitMQ have no published ports. All readings and thresholds are simulated.
